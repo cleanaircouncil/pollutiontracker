@@ -9,10 +9,10 @@ async function rebuildSite(triggerTitle) {
 export default async (req) => {
   const { next_run } = await req.json();
 
-  await rebuildSite("Two-hourly rebuild");
+  await rebuildSite("Daily rebuild");
   console.log("Received event! Next invocation at:", next_run);
 };
 
 export const config = {
-  schedule: "0 */2 * * *",
+  schedule: "0 10 * * *",
 };

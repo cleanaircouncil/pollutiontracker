@@ -11,16 +11,24 @@
     "preview": "astro preview",
     "fetch": "node ./scripts/fetch.js",
     "dep": "node ./scripts/run-dep.js",
-    "echo": "node ./scripts/run-echo.js"
+    "echo": "node ./scripts/run-echo.js",
+    "backup": "node ./scripts/backup.js",
+    "migrate:extract": "node ./migration/scripts/extract.js",
+    "migrate:transform": "node ./migration/scripts/transform.js",
+    "migrate:load": "node ./migration/scripts/load.js"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@portabletext/markdown": "^2.10.2",
+    "@portabletext/to-html": "^6.0.0",
+    "@sanity/client": "^8.18.0",
     "airtable": "^0.12.2",
     "astro": "^5.13.7",
     "dotenv": "^16.5.0",
     "marked": "^16.0.0",
-    "nanostores": "^1.0.1"
+    "nanostores": "^1.0.1",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@turf/turf": "^7.2.0",

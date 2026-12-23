@@ -1,2 +1,16 @@
 [build]
+  command = "npm run fetch && npm run build"
   SECRETS_SCAN_OMIT_PATHS = "scripts/"
+
+# Easy-to-remember editor URL -> hosted Sanity Studio
+[[redirects]]
+  from = "/admin"
+  to = "https://pollutiontracker.sanity.studio"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/admin/*"
+  to = "https://pollutiontracker.sanity.studio"
+  status = 302
+  force = true
