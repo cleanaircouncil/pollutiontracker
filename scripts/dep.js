@@ -1,12 +1,16 @@
 import parse from "node-html-parser";
 import sanity, { idSafe, toISODate } from "./sanity.js";
+import depFetch from "./dep-fetch.js";
 
 export default async function fetchDEPDataForURL(dep_link) {
   try {
-    const response = await fetch(dep_link);
+    const response = await depFetch(dep_link);
     const page = await response.text();
     const html = parse.parse(page);
     const table = html.getElementById("ContentPlaceHolder2_gvSiteInpections");
+    if( /No records matched/i.test(table.text) )
+      return undefined;
+
     const rows = [...table.querySelectorAll("tr")];
     const inspections = rows.map( (row) => ({
       Name: row.childNodes[1].innerText.trim(),
