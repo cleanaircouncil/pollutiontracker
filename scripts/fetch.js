@@ -1,15 +1,15 @@
-import Airtable from "airtable";
 import fs from "fs";
 import "dotenv/config";
-import { slugify } from "./html.js";
-import { marked } from "marked";
+import { createClient } from "@sanity/client";
+import { toHTML } from "@portabletext/to-html";
 import * as turf from "@turf/turf";
 
-import airtableAPI, { Bases, jsonify } from "./airtable.js";
-
-const base = new Airtable({
-  apiKey: process.env.AIRTABLE_TOKEN
-}).base(process.env.AIRTABLE_BASE_ID)
+const sanity = createClient({
+  projectId: process.env.SANITY_PROJECT_ID ?? "ssgkgxra",
+  dataset: process.env.SANITY_DATASET ?? "production",
+  apiVersion: "2025-01-01",
+  useCdn: false
+})
 
 
 const data = {
@@ -24,73 +24,77 @@ export const EchoStatus = {
   TERMINATED: "Terminated"
 }
 
-// Fetch an entire Airtable table once, following offset pagination.
-// Returns a Map keyed by record id so linked records can be hydrated in memory
-// instead of one HTTP request per linked id.
-async function getTableById( table ) {
-  const records = new Map();
-  let offset;
+// Everything a facility page needs in one request. Keys are aliased to the same
+// snake_case names the Airtable version produced, so data.json keeps its shape.
+const query = `*[_type == "facility"]{
+  _id,
+  "company_name": companyName,
+  "slug": slug.current,
+  address,
+  latitude,
+  longitude,
+  description,
+  notes,
+  "clean_air_notes": cleanAirNotes,
+  "image": images[]{
+    "url": asset->url
+  },
+  "attachments": attachments[]{
+    heading,
+    "attachments": files[]{
+      "url": asset->url,
+      "filename": coalesce(filename, asset->originalFilename),
+      "size": asset->size,
+      "type": asset->mimeType
+    }
+  },
+  "epa_link": epaLink,
+  "dep_link": depLink,
+  "permit_status": permitStatus,
+  "case_status": caseStatus,
+  "open_comment_begin_date": openCommentBeginDate,
+  "echo_compliance": *[_type == "echoCompliance" && facility._ref == ^._id] | order(name asc){
+    status,
+    "last_scraped": lastScraped,
+    penalties,
+    "last_inspection": lastInspection,
+    "status_text": statusText,
+    statute
+  },
+  "dep_violations": *[_type == "depViolation" && facility._ref == ^._id] | order(_updatedAt desc){
+    "violation_count": violationCount,
+    since
+  }
+}`;
 
-  do {
-    const query = offset ? `?offset=${encodeURIComponent(offset)}` : "";
-    const page = await airtableAPI.get( `${encodeURIComponent(table)}${query}` );
-    for( const record of page.records ) records.set( record.id, record );
-    offset = page.offset;
-  } while( offset );
 
-  return records;
+// GROQ returns null for missing fields and [] for empty lists. The site checks for
+// the presence of a key, so drop both, like Airtable did with empty fields.
+export function jsonify(record) {
+  const entries = Object.entries( record ).filter( ([, value]) => value != null && !(Array.isArray(value) && value.length == 0) );
+  return Object.fromEntries(entries);
 }
 
 
-function getDEPData( ids, table ) {
-  return ids
-    .map( id => table.get(id) )
-    .filter( Boolean )
-    .map( record => jsonify(record) );
-}
-
-
-function getECHOData( ids, table ) {
-  return ids
-    .map( id => table.get(id) )
-    .filter( Boolean )
-    .map( record => {
-      const json = jsonify(record);
-      delete json.name;
-      delete json.facility;
-      return json;
-    });
-}
-
-
-function getAttachments( ids, table ) {
-  return ids
-    .map( id => table.get(id) )
-    .filter( Boolean )
-    .map( record => jsonify(record) );
-}
-
-
-function recordToFacility(record, tables) {
+function recordToFacility(record) {
   const facility = jsonify(record);
+  delete facility._id;
 
   console.log( `🏭 ${facility.company_name.trim()}`);
 
-  facility.slug = slugify(facility.company_name);
-
   if( facility.attachments ) {
-    console.log(`  📎 Hydrating attachments from Airtable...`);
-    facility.attachments = getAttachments(facility.attachments || [], tables.attachments);
+    console.log(`  📎 Hydrating attachments from Sanity...`);
+    facility.attachments = facility.attachments.map( group => jsonify(group) );
   }
 
   if( facility.echo_compliance ) {
     console.log(`  📋 Hydrating compliance data from EPA...`);
-    facility.echo_compliance = getECHOData( facility.echo_compliance, tables.echo );
+    facility.echo_compliance = facility.echo_compliance.map( permit => jsonify(permit) );
   }
 
   if( facility.dep_violations ) {
     console.log(`  🚨 Hydrating violation info from DEP...`);
-    const dep = getDEPData( facility.dep_violations, tables.dep );
+    const dep = facility.dep_violations;
     facility.dep_violations = {
       violation_count: dep.at(0)?.violation_count,
       since: dep.at(0)?.since
@@ -98,12 +102,12 @@ function recordToFacility(record, tables) {
   }
 
   if( facility.clean_air_notes ) {
-    facility.clean_air_notes = marked.parse(facility.clean_air_notes);
+    facility.clean_air_notes = toHTML(facility.clean_air_notes);
     console.log(`  ✏️  Rendering Clean Air Notes to HTML...`);
   }
 
   if( facility.notes ) {
-    facility.notes = marked.parse(facility.notes);
+    facility.notes = toHTML(facility.notes);
     console.log(`  ✏️  Rendering Facility Notes to HTML...`);
   }
 
@@ -121,8 +125,6 @@ function recordToFacility(record, tables) {
     if (totalPenalties > 0 )
       facility.totalPenalties = formatter.format( totalPenalties );
   }
-
-    delete facility.attachments_old;
 
   return facility;
 }
@@ -143,28 +145,12 @@ function produceMapData( data ) {
   return result;
 }
 
-async function getFacilities() {
-  const records = [];
-  await base('Facilities').select().eachPage( (page, fetchNextPage) => {
-    records.push( ...page );
-    fetchNextPage();
-  });
-  return records;
-}
 
+console.log( "✈️  Querying Sanity...")
 
-console.log( "✈️  Querying Airtable...")
+const facilities = await sanity.fetch( query );
 
-const [ facilities, attachments, echo, dep ] = await Promise.all([
-  getFacilities(),
-  getTableById( Bases.ATTACHMENTS ),
-  getTableById( Bases.ECHO ),
-  getTableById( Bases.DEP ),
-]);
-
-const tables = { attachments, echo, dep };
-
-data.facilities = facilities.map( record => recordToFacility(record, tables) );
+data.facilities = facilities.map( record => recordToFacility(record) );
 data.facilities.sort((a, b) => a.company_name.toLowerCase() < b.company_name.toLowerCase() ? -1 : 1 );
 
 console.log( "💾 Writing data.json...")

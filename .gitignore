@@ -141,3 +141,12 @@ dev
 .DS_Store
 # Local Netlify folder
 .netlify
+
+# Sanity Studio
+studio/node_modules
+studio/dist
+studio/.sanity
+
+# Migration artifacts
+migration/extracted/
+migration/transformed/

@@ -1,4 +1,4 @@
-import airtableAPI, { Bases, jsonify } from "./airtable.js";
+import sanity, { idSafe, toISODate } from "./sanity.js";
 
 const kinds = {
   CAA: "Air",
@@ -55,9 +55,7 @@ async function fetchEPADataForUrl(url) {
 }
 
 
-async function updateEchoTable(record) {
-  const facility = jsonify(record);
-  
+async function updateEchoTable(facility) {
   console.log( `🏭 ${facility.company_name.trim()}`);
 
   if( !facility.epa_link ) 
@@ -68,19 +66,26 @@ async function updateEchoTable(record) {
   if( !epaData?.length )
     return;
 
-  const records = epaData.map( fields => ({fields: {Facility:[record.id], ...fields}}) );
+  const records = epaData.map( fields => ({
+    _id: `echo-${idSafe(fields.Name)}`,
+    _type: "echoCompliance",
+    name: fields.Name,
+    facility: { _type: "reference", _ref: facility._id },
+    statute: fields.Statute,
+    status: fields.Status,
+    statusText: fields["Status Text"],
+    penalties: fields.Penalties,
+    lastInspection: toISODate(fields["Last Inspection"]),
+    lastScraped: toISODate(fields["Last Scraped"])
+  }) );
 
   
 
-  console.log(`  ⬆️  Pushing ${records.length} record(s) to airtable...`);
+  console.log(`  ⬆️  Pushing ${records.length} record(s) to Sanity...`);
 
-  await airtableAPI.patch( Bases.ECHO, {
-    performUpsert: {
-      fieldsToMergeOn: [ "Name" ]
-    },
-
-    records
-  })
+  const transaction = sanity.transaction();
+  records.forEach( record => transaction.createOrReplace(record) );
+  await transaction.commit();
 
   await new Promise((res) => setTimeout(res, (Math.random() * 4000 + 1000)));
 }
@@ -88,10 +93,10 @@ async function updateEchoTable(record) {
 
 
 export async function runScrape() {
-  const result = await airtableAPI.get( Bases.FACILITIES );
-  for( const record of result.records ) {
+  const facilities = await sanity.fetch(`*[_type == "facility"]{ _id, "company_name": companyName, "epa_link": epaLink }`);
+  for( const facility of facilities ) {
     try {
-      await updateEchoTable(record);
+      await updateEchoTable(facility);
     } catch(e) {
       console.log( e );
     }

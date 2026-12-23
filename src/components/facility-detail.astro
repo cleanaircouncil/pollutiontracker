@@ -3,6 +3,31 @@ import Eyebrow from "./eyebrow.astro";
 import FacilityCompliance from "./facility-compliance.astro";
 
 const { facility = {} } = Astro.props;
+
+const fileIcons: Record<string, string> = {
+  pdf: "fa-file-pdf",
+  tif: "fa-file-image",
+  tiff: "fa-file-image",
+  png: "fa-file-image",
+  jpg: "fa-file-image",
+  jpeg: "fa-file-image",
+  doc: "fa-file-word",
+  docx: "fa-file-word",
+  dot: "fa-file-word",
+  xls: "fa-file-excel",
+  xlsx: "fa-file-excel",
+  xlsb: "fa-file-excel",
+  csv: "fa-file-csv",
+  zip: "fa-file-zipper",
+  mp4: "fa-file-video",
+  msg: "fa-envelope",
+  eml: "fa-envelope",
+};
+
+const fileIcon = (attachment: { filename?: string }) => {
+  const ext = attachment.filename?.split(".").at(-1)?.toLowerCase() ?? "";
+  return fileIcons[ext] ?? "fa-file";
+};
 ---
 
 <div data-facility-detail>
@@ -54,14 +79,14 @@ const { facility = {} } = Astro.props;
 
     {
       facility.attachments && (
-        <section class="text">
+        <section class="stack-loose">
           {facility.attachments?.map((group) => (
             <div class="text">
               <header>
                 <h3>{group.heading}</h3>
               </header>
 
-              <div class="grid columns-three gap-tight">
+              <div class="grid gap-tight">
                 {group.attachments?.map((attachment) => (
                   <a
                     class="facility-card__attachment"
@@ -70,8 +95,12 @@ const { facility = {} } = Astro.props;
                     data-url={attachment.url}
                     data-filename={attachment.filename}
                   >
-                    <img src={attachment.thumbnails?.large?.url} />
+                    <i class={`facility-card__attachment-type fa ${fileIcon(attachment)}`}></i>
+                    <span class="facility-card__file-name">
+                      {attachment.filename}
+                    </span>
                   </a>
+                  
                 ))}
               </div>
             </div>
@@ -92,21 +121,42 @@ const { facility = {} } = Astro.props;
     margin-top: -1rem;
   }
 
-  .facility-card__attachment {
+  .facility-card__attachment-type {  
+    font-size: 1.5rem;
+  }
+
+  .facility-card__attachment {  
     cursor: pointer;
     
     border-radius: 0.5rem;
-    border: 2px solid var(--color-gray-dark);
+    border: 1px solid var(--color-gray-dark);
     transition:
       translate 0.2s ease-in-out,
       border-color 0.2s ease-in-out !important;
     overflow: hidden;
-    aspect-ratio: 1;
+    /* aspect-ratio: 1; */
+
+
+    display: grid;
+    grid-template-columns: 2rem 1fr;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    text-decoration: none !important;
+  }
+
+  .facility-card__file-name {
+    /* font-size: 0.7rem; */
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .facility-card__attachment:hover {
     border-color: var(--color-accent);
-    translate: 0% -0.25rem;
+    /* translate: 0% -0.25rem; */
   }
 
   @media screen and (min-width: 900px) {
